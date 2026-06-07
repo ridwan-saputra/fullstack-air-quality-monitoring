@@ -1,0 +1,41 @@
+# =========================================
+# GLOBAL
+# =========================================
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.bak
+
+# =========================================
+# ESP32 FIRMWARE (PlatformIO)
+# =========================================
+firmware/.pio/
+firmware/.vscode/
+firmware/include/secrets.h
+
+# =========================================
+# NODE.JS BACKEND
+# =========================================
+backend/node_modules/
+backend/.env
+backend/.env.local
+backend/.env.production
+
+# =========================================
+# REACT FRONTEND (Vite)
+# =========================================
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+frontend/.env.production
+frontend/.env.development.local
+
+# =========================================
+# EDITOR / IDE
+# =========================================
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
