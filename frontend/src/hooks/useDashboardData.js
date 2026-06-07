@@ -32,6 +32,10 @@ export function useDashboardData() {
           air_quality_raw: latestRes.data.air_quality_raw || latestRes.data.airQualityRaw || 0,
           fan_status: latestRes.data.fan_status !== undefined ? latestRes.data.fan_status : !!latestRes.data.fanStatus,
         });
+        // Set device status from REST API response on first load
+        if (latestRes.data.deviceStatus) {
+          setDeviceStatus(latestRes.data.deviceStatus);
+        }
         if (latestRes.data.mode) {
           setMode(latestRes.data.mode);
         }
@@ -49,7 +53,7 @@ export function useDashboardData() {
     }
   }, [historyRange]);
 
-  // WebSocket Connection
+
   useEffect(() => {
     const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:3001';
     let socket = new WebSocket(wsUrl);

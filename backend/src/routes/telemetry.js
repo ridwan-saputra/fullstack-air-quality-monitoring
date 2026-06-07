@@ -27,8 +27,20 @@ router.get('/latest', async (req, res) => {
 
     // Coba ambil dari memori terlebih dahulu (paling fresh)
     const inMemory = getLatestData(deviceId);
+
+    // Ambil status device dari database
+    const [deviceRows] = await pool.query(
+      'SELECT status, mode FROM devices WHERE id = ?',
+      [deviceId]
+    );
+    const deviceInfo = deviceRows.length > 0 ? deviceRows[0] : { status: 'offline', mode: 'MANUAL' };
+
     if (inMemory) {
-      return res.json({ success: true, source: 'memory', data: inMemory });
+      return res.json({
+        success: true,
+        source: 'memory',
+        data: { ...inMemory, deviceStatus: deviceInfo.status, mode: deviceInfo.mode },
+      });
     }
 
     // Fallback: ambil dari tabel telemetries (data rata-rata 60 detik)
@@ -41,10 +53,19 @@ router.get('/latest', async (req, res) => {
     );
 
     if (rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'No telemetry data found.' });
+      // Device ada di DB tapi belum ada data telemetri
+      return res.json({
+        success: true,
+        source: 'none',
+        data: { deviceStatus: deviceInfo.status, mode: deviceInfo.mode },
+      });
     }
 
-    res.json({ success: true, source: 'database', data: rows[0] });
+    res.json({
+      success: true,
+      source: 'database',
+      data: { ...rows[0], deviceStatus: deviceInfo.status, mode: deviceInfo.mode },
+    });
   } catch (err) {
     console.error('[API] GET /telemetry/latest error:', err.message);
     res.status(500).json({ success: false, message: 'Internal server error.' });
