@@ -17,11 +17,11 @@ let buffer = [];
  */
 export const pushToBuffer = (data) => {
   buffer.push({
-    device_id:       data.deviceId,
-    temperature:     parseFloat(data.temperature),
-    humidity:        parseFloat(data.humidity),
-    air_quality_raw: parseInt(data.airQualityRaw),
-    fan_status:      data.fanStatus ? 1 : 0,
+    device_id:   data.deviceId,
+    temperature: parseFloat(data.temperature),
+    humidity:    parseFloat(data.humidity),
+    co2_ppm:     parseFloat(data.co2Ppm),
+    fan_status:  data.fanStatus ? 1 : 0,
   });
 };
 
@@ -51,21 +51,21 @@ export const flushBufferToDb = async () => {
   const conn = await pool.getConnection();
   try {
     for (const [deviceId, entries] of Object.entries(groupedByDevice)) {
-      const avgTemp    = entries.reduce((s, e) => s + e.temperature, 0)     / entries.length;
-      const avgHum     = entries.reduce((s, e) => s + e.humidity, 0)        / entries.length;
-      const avgAqi     = entries.reduce((s, e) => s + e.air_quality_raw, 0) / entries.length;
+      const avgTemp   = entries.reduce((s, e) => s + e.temperature, 0) / entries.length;
+      const avgHum    = entries.reduce((s, e) => s + e.humidity, 0)    / entries.length;
+      const avgCo2    = entries.reduce((s, e) => s + e.co2_ppm, 0)     / entries.length;
       // fan_status: ambil nilai terakhir (lebih merepresentasikan state akhir)
-      const lastFan    = entries[entries.length - 1].fan_status;
+      const lastFan   = entries[entries.length - 1].fan_status;
 
       await conn.query(
-        `INSERT INTO telemetries (device_id, temperature, humidity, air_quality_raw, fan_status)
+        `INSERT INTO telemetries (device_id, temperature, humidity, co2_ppm, fan_status)
          VALUES (?, ?, ?, ?, ?)`,
-        [deviceId, avgTemp.toFixed(2), avgHum.toFixed(2), Math.round(avgAqi), lastFan]
+        [deviceId, avgTemp.toFixed(2), avgHum.toFixed(2), avgCo2.toFixed(1), lastFan]
       );
 
       console.log(
         `[BUFFER] Flushed ${entries.length} readings for device "${deviceId}". ` +
-        `Avg: Temp=${avgTemp.toFixed(1)}°C, Hum=${avgHum.toFixed(1)}%, AQI=${Math.round(avgAqi)}`
+        `Avg: Temp=${avgTemp.toFixed(1)}°C, Hum=${avgHum.toFixed(1)}%, CO2=${avgCo2.toFixed(1)} PPM`
       );
     }
   } catch (err) {
@@ -81,7 +81,9 @@ export const flushBufferToDb = async () => {
  * Dipanggil sekali saat startup server.
  */
 export const startBufferFlusher = () => {
-  const FLUSH_INTERVAL_MS = 60 * 1000; // 60 detik
+  // [MODIFIED FOR DEMO]: Dipercepat dari 60 detik menjadi 5 detik. 
+  // Agar grafik riwayat di UI (yang mengambil dari DB) dapat ter-update dengan cepat saat demonstrasi.
+  const FLUSH_INTERVAL_MS = 5 * 1000; // 5 detik (sebelumnya 60 detik)
   setInterval(flushBufferToDb, FLUSH_INTERVAL_MS);
   console.log(`[BUFFER] Aggregation flusher started (interval: ${FLUSH_INTERVAL_MS / 1000}s).`);
 };

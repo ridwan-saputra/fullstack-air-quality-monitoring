@@ -1,4 +1,3 @@
-import React from 'react';
 import { Header } from './components/Header';
 import { TelemetryCards } from './components/TelemetryCards';
 import { ControlCenter } from './components/ControlCenter';
@@ -29,27 +28,31 @@ function App() {
           <TelemetryCards telemetry={telemetry} />
         </section>
 
-        {/* Middle Section: Control & Logs */}
-        <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-1">
+        {/* Main Grid: reorder on mobile → ControlCenter, AnalyticsCharts, EventLogs
+            On desktop → ControlCenter & EventLogs stack on the left, AnalyticsCharts spans both rows on the right */}
+        <section className="grid grid-cols-1 lg:grid-cols-3 lg:grid-rows-[auto_auto] gap-6">
+          {/* Pusat Kontrol — kolom kiri baris 1 */}
+          <div className="order-1 lg:col-start-1 lg:row-start-1">
             <ControlCenter 
               mode={mode} 
               fanStatus={telemetry.fan_status} 
               deviceStatus={deviceStatus}
             />
           </div>
-          <div className="lg:col-span-2">
+
+          {/* Riwayat Analisis — kolom kanan, merentang 2 baris di desktop */}
+          <div className="order-2 lg:col-start-2 lg:col-span-2 lg:row-start-1 lg:row-span-2">
+            <AnalyticsCharts 
+              data={historyData} 
+              range={historyRange} 
+              setRange={setHistoryRange} 
+            />
+          </div>
+
+          {/* Log Aktivitas — kolom kiri baris 2, tapi paling bawah di mobile */}
+          <div className="order-3 lg:col-start-1 lg:row-start-2">
             <EventLogs logs={logs} />
           </div>
-        </section>
-
-        {/* Bottom Section: Analytics */}
-        <section>
-          <AnalyticsCharts 
-            data={historyData} 
-            range={historyRange} 
-            setRange={setHistoryRange} 
-          />
         </section>
 
       </main>

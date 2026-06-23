@@ -28,17 +28,24 @@ CREATE TABLE IF NOT EXISTS devices (
 -- Menyimpan data sensor rata-rata per menit (dari buffer agregasi)
 -- -------------------------
 CREATE TABLE IF NOT EXISTS telemetries (
-  id              INT UNSIGNED AUTO_INCREMENT,
-  device_id       VARCHAR(50) NOT NULL,
-  temperature     FLOAT       NOT NULL,
-  humidity        FLOAT       NOT NULL,
-  air_quality_raw INT         NOT NULL,
-  fan_status      BOOLEAN     NOT NULL DEFAULT FALSE,
-  created_at      TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  id          INT UNSIGNED AUTO_INCREMENT,
+  device_id   VARCHAR(50) NOT NULL,
+  temperature FLOAT       NOT NULL,
+  humidity    FLOAT       NOT NULL,
+  co2_ppm     FLOAT       NOT NULL,  -- Estimasi CO2 dalam PPM (dari MQUnifiedsensor)
+  fan_status  BOOLEAN     NOT NULL DEFAULT FALSE,
+  created_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   -- Composite Index untuk query berbasis device & rentang waktu
   INDEX idx_device_time (device_id, created_at)
 ) ENGINE=InnoDB;
+
+-- -------------------------
+-- Migrasi: jalankan jika tabel telemetries SUDAH ADA dengan kolom lama
+-- (Lewati jika menjalankan schema ini dari awal)
+-- -------------------------
+-- ALTER TABLE telemetries
+--   CHANGE COLUMN air_quality_raw co2_ppm FLOAT NOT NULL COMMENT 'Estimasi CO2 dalam PPM';
 
 -- -------------------------
 -- Tabel: activity_logs

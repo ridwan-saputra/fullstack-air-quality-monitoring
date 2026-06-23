@@ -9,6 +9,7 @@
 #include <PubSubClient.h>
 #include <DHT.h>
 #include <ArduinoJson.h>
+#include <MQUnifiedsensor.h>
 
 // Kredensial (TIDAK di-commit ke git)
 #include "secrets.h"
@@ -27,10 +28,10 @@ OperationMode currentMode = MODE_MANUAL;
 bool fanOn = false;
 
 // --- Data Sensor Terakhir ---
-float lastTemperature  = 0.0f;
-float lastHumidity     = 0.0f;
-int   lastAirQualityRaw = 0;
-bool  sensorDataValid  = false; // Flag validitas pembacaan DHT
+float lastTemperature = 0.0f;
+float lastHumidity    = 0.0f;
+float lastCo2Ppm      = 0.0f;  // Estimasi CO2 dalam PPM
+bool  sensorDataValid = false;  // Flag validitas pembacaan DHT
 
 // =========================================
 // TIMER millis() - Non-blocking scheduling
@@ -43,6 +44,7 @@ bool          buzzerBeepState     = false; // Tracking state buzzer ON/OFF untuk
 // =========================================
 // OBJEK LIBRARY
 // =========================================
+MQUnifiedsensor MQ135(MQ135_BOARD, MQ135_VOLTAGE_RES, MQ135_ADC_BITS, PIN_MQ135, "MQ-135");
 WiFiClient   wifiClient;
 PubSubClient mqttClient(wifiClient);
 DHT          dht(PIN_DHT22, DHT_TYPE);
@@ -76,6 +78,36 @@ void setup() {
 
     // Inisialisasi sensor DHT22
     dht.begin();
+
+    // -----------------------------------------------
+    // Inisialisasi & Kalibrasi MQ-135 (MQUnifiedsensor)
+    // -----------------------------------------------
+    MQ135.setRegressionMethod(1); // PPM = A * (Rs/R0)^B
+    MQ135.setA(MQ135_A);
+    MQ135.setB(MQ135_B);
+    MQ135.setRL(MQ135_RLOAD);
+    MQ135.init();
+
+    Serial.print(F("[MQ135] Kalibrasi dimulai"));
+    float calcR0 = 0;
+    for (int i = 1; i <= 10; i++) {
+        MQ135.update();
+        calcR0 += MQ135.calibrate(MQ135_RATIO_CLEAN_AIR);
+        Serial.print(".");
+        delay(200);
+    }
+    MQ135.setR0(calcR0 / 10);
+    Serial.println(F(" Selesai!"));
+
+    if (isinf(calcR0)) {
+        Serial.println(F("[MQ135] PERINGATAN: R0 tak terhingga! Cek koneksi (Open Circuit).")); 
+        while (1);
+    }
+    if (calcR0 == 0) {
+        Serial.println(F("[MQ135] PERINGATAN: R0 nol! Cek koneksi (Short Circuit)."));
+        while (1);
+    }
+    Serial.printf("[MQ135] R0 = %.2f\n", calcR0 / 10);
 
     // Setup WiFi & MQTT
     mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
@@ -113,13 +145,18 @@ void loop() {
             Serial.println(F("[SENSOR] WARNING: DHT22 read failed (NaN). Skipping publish & AUTO logic."));
             sensorDataValid = false;
         } else {
-            lastTemperature   = temp;
-            lastHumidity      = hum;
-            lastAirQualityRaw = analogRead(PIN_MQ135);
-            sensorDataValid   = true;
+            lastTemperature = temp;
+            lastHumidity    = hum;
 
-            Serial.printf("[SENSOR] Temp: %.1f°C | Hum: %.1f%% | AQI Raw: %d | Fan: %s | Mode: %s\n",
-                lastTemperature, lastHumidity, lastAirQualityRaw,
+            // Baca & hitung PPM CO2 dari MQ-135
+            MQ135.update();
+            float rawPpm   = MQ135.readSensor(); // PPM relatif
+            lastCo2Ppm     = rawPpm + MQ135_CO2_OFFSET; // Tambah baseline ~400 PPM
+
+            sensorDataValid = true;
+
+            Serial.printf("[SENSOR] Temp: %.1f°C | Hum: %.1f%% | CO2: %.1f PPM | Fan: %s | Mode: %s\n",
+                lastTemperature, lastHumidity, lastCo2Ppm,
                 fanOn ? "ON" : "OFF",
                 currentMode == MODE_AUTO ? "AUTO" : "MANUAL"
             );
@@ -283,12 +320,12 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
  * Kontrol relay berdasarkan data sensor dengan Hysteresis.
  * Hysteresis mencegah relay chattering (switching cepat berulang).
  *
- * Fan ON  jika: Suhu > TEMP_FAN_ON  OR  AQI Raw > AQI_FAN_ON
- * Fan OFF jika: Suhu < TEMP_FAN_OFF AND  AQI Raw < AQI_FAN_OFF
+ * Fan ON  jika: Suhu > TEMP_FAN_ON  OR  CO2 PPM > AQI_FAN_ON
+ * Fan OFF jika: Suhu < TEMP_FAN_OFF AND  CO2 PPM < AQI_FAN_OFF
  */
 void handleAutoMode() {
-    bool shouldTurnOn  = (lastTemperature > TEMP_FAN_ON)  || (lastAirQualityRaw > AQI_FAN_ON);
-    bool shouldTurnOff = (lastTemperature < TEMP_FAN_OFF) && (lastAirQualityRaw < AQI_FAN_OFF);
+    bool shouldTurnOn  = (lastTemperature > TEMP_FAN_ON)  || (lastCo2Ppm > AQI_FAN_ON);
+    bool shouldTurnOff = (lastTemperature < TEMP_FAN_OFF) && (lastCo2Ppm < AQI_FAN_OFF);
 
     if (!fanOn && shouldTurnOn) {
         setFan(true);
@@ -315,10 +352,10 @@ void setFan(bool state) {
 
 /**
  * Handle buzzer dengan pola bip non-blocking.
- * Buzzer aktif (bip) jika AQI Raw melebihi threshold.
+ * Buzzer aktif (bip) jika CO2 PPM melebihi threshold.
  */
 void handleBuzzer() {
-    bool aqiBad = sensorDataValid && (lastAirQualityRaw > AQI_BUZZER_THRESHOLD);
+    bool aqiBad = sensorDataValid && (lastCo2Ppm > AQI_BUZZER_THRESHOLD);
 
     if (!aqiBad) {
         // AQI aman, pastikan buzzer mati
@@ -354,12 +391,12 @@ void publishSensorData() {
 
     // Buat JSON dokumen
     JsonDocument doc;
-    doc["deviceId"]       = DEVICE_ID;
-    doc["temperature"]    = serialized(String(lastTemperature, 1));
-    doc["humidity"]       = serialized(String(lastHumidity, 1));
-    doc["airQualityRaw"]  = lastAirQualityRaw;
-    doc["fanStatus"]      = fanOn;
-    doc["mode"]           = (currentMode == MODE_AUTO) ? "AUTO" : "MANUAL";
+    doc["deviceId"]    = DEVICE_ID;
+    doc["temperature"] = serialized(String(lastTemperature, 1));
+    doc["humidity"]    = serialized(String(lastHumidity, 1));
+    doc["co2Ppm"]      = serialized(String(lastCo2Ppm, 1)); // PPM terkalkulasi (bukan raw ADC)
+    doc["fanStatus"]   = fanOn;
+    doc["mode"]        = (currentMode == MODE_AUTO) ? "AUTO" : "MANUAL";
 
     // Serialize ke buffer
     char buffer[256];

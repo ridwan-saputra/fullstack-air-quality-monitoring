@@ -45,7 +45,8 @@ router.get('/latest', async (req, res) => {
 
     // Fallback: ambil dari tabel telemetries (data rata-rata 60 detik)
     const [rows] = await pool.query(
-      `SELECT * FROM telemetries
+      `SELECT id, device_id, temperature, humidity, co2_ppm, fan_status, created_at
+       FROM telemetries
        WHERE device_id = ?
        ORDER BY created_at DESC
        LIMIT 1`,
@@ -92,7 +93,7 @@ router.get('/history', async (req, res) => {
 
     // Query data historis dalam rentang waktu yang diminta
     const [rows] = await pool.query(
-      `SELECT id, device_id, temperature, humidity, air_quality_raw, fan_status, created_at
+      `SELECT id, device_id, temperature, humidity, co2_ppm, fan_status, created_at
        FROM telemetries
        WHERE device_id = ?
          AND created_at >= NOW() - ${interval}

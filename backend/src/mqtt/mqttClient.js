@@ -124,7 +124,12 @@ const handleSensorData = async (deviceId, message) => {
   broadcastToClients({ type: 'sensor_data', payload: latestSensorData[deviceId] });
 
   // Push ke buffer untuk agregasi 60 detik
-  pushToBuffer(data);
+  // Pastikan co2Ppm valid sebelum push
+  if (data.co2Ppm !== undefined && !isNaN(parseFloat(data.co2Ppm))) {
+    pushToBuffer(data);
+  } else {
+    console.warn(`[MQTT] co2Ppm missing or invalid from device "${deviceId}", skipping buffer push.`);
+  }
 
   // Deteksi perubahan mode/fan dan catat ke activity_logs
   await detectAndLogChanges(deviceId, data);

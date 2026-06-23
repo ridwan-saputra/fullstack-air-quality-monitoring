@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { fetchLatestTelemetry, fetchTelemetryHistory, fetchLogs } from '../api/client';
 
 export function useDashboardData() {
@@ -7,53 +7,64 @@ export function useDashboardData() {
   const [telemetry, setTelemetry] = useState({
     temperature: 0,
     humidity: 0,
-    air_quality_raw: 0,
+    co2Ppm: 0,
     fan_status: false,
   });
   const [historyRange, setHistoryRange] = useState('1h');
   const [historyData, setHistoryData] = useState([]);
   const [logs, setLogs] = useState([]);
   const [mode, setMode] = useState('MANUAL');
-  const [ws, setWs] = useState(null);
 
-  // Initialize data from REST API
-  const initData = useCallback(async () => {
-    try {
-      const [latestRes, historyRes, logsRes] = await Promise.all([
-        fetchLatestTelemetry().catch(() => null),
-        fetchTelemetryHistory(historyRange).catch(() => ({ data: [] })),
-        fetchLogs(20).catch(() => ({ data: [] })),
-      ]);
+  // Load initial REST data once on mount
+  useEffect(() => {
+    let active = true;
 
-      if (latestRes && latestRes.data) {
-        setTelemetry({
-          temperature: latestRes.data.temperature || 0,
-          humidity: latestRes.data.humidity || 0,
-          air_quality_raw: latestRes.data.air_quality_raw || latestRes.data.airQualityRaw || 0,
-          fan_status: latestRes.data.fan_status !== undefined ? latestRes.data.fan_status : !!latestRes.data.fanStatus,
-        });
-        // Set device status from REST API response on first load
-        if (latestRes.data.deviceStatus) {
-          setDeviceStatus(latestRes.data.deviceStatus);
+    async function loadData() {
+      try {
+        const [latestRes, historyRes, logsRes] = await Promise.all([
+          fetchLatestTelemetry().catch(() => null),
+          fetchTelemetryHistory(historyRange).catch(() => ({ data: [] })),
+          fetchLogs(20).catch(() => ({ data: [] })),
+        ]);
+
+        if (!active) return;
+
+        if (latestRes && latestRes.data) {
+          setTelemetry({
+            temperature: latestRes.data.temperature || 0,
+            humidity: latestRes.data.humidity || 0,
+            co2Ppm: latestRes.data.co2Ppm !== undefined ? latestRes.data.co2Ppm : (latestRes.data.co2_ppm || 0),
+            fan_status: latestRes.data.fan_status !== undefined ? latestRes.data.fan_status : !!latestRes.data.fanStatus,
+          });
+          if (latestRes.data.deviceStatus) {
+            setDeviceStatus(latestRes.data.deviceStatus);
+          }
+          if (latestRes.data.mode) {
+            setMode(latestRes.data.mode);
+          }
         }
-        if (latestRes.data.mode) {
-          setMode(latestRes.data.mode);
+
+        if (historyRes && historyRes.data) {
+          setHistoryData(historyRes.data);
         }
-      }
 
-      if (historyRes && historyRes.data) {
-        setHistoryData(historyRes.data);
+        if (logsRes && logsRes.data) {
+          setLogs(logsRes.data);
+        }
+      } catch (err) {
+        console.error('Failed to initialize dashboard data:', err);
       }
-
-      if (logsRes && logsRes.data) {
-        setLogs(logsRes.data);
-      }
-    } catch (err) {
-      console.error('Failed to initialize dashboard data:', err);
     }
-  }, [historyRange]);
 
+    loadData();
 
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Run only on mount
+
+  // WebSocket connection: runs once on mount and handles real-time updates
   useEffect(() => {
     const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:3001';
     let socket = new WebSocket(wsUrl);
@@ -70,14 +81,13 @@ export function useDashboardData() {
           
           switch (data.type) {
             case 'connected':
-              // Initial connection confirmed
               break;
             case 'sensor_data':
               setTelemetry((prev) => ({
                 ...prev,
                 temperature: data.payload.temperature,
                 humidity: data.payload.humidity,
-                air_quality_raw: data.payload.airQualityRaw,
+                co2Ppm: data.payload.co2Ppm,
                 fan_status: data.payload.fanStatus,
               }));
               if (data.payload.mode) setMode(data.payload.mode);
@@ -110,23 +120,25 @@ export function useDashboardData() {
         console.error('WebSocket error:', err);
         socket.close();
       };
-      
-      setWs(socket);
     };
 
     connectWs();
-    initData();
 
     return () => {
       if (socket) socket.close();
     };
-  }, [initData]);
+  }, []); // Run only on mount
 
   // Update history when range changes
   useEffect(() => {
+    let active = true;
     fetchTelemetryHistory(historyRange).then(res => {
-      if (res && res.data) setHistoryData(res.data);
+      if (active && res && res.data) setHistoryData(res.data);
     }).catch(console.error);
+
+    return () => {
+      active = false;
+    };
   }, [historyRange]);
 
   return {
