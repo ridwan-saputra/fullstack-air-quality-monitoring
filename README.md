@@ -20,24 +20,6 @@
 
 ---
 
-## 📋 Daftar Isi
-
-- [Tentang Proyek](#-tentang-proyek)
-- [Arsitektur Sistem](#-arsitektur-sistem)
-- [Fitur Utama](#-fitur-utama)
-- [Tech Stack](#-tech-stack)
-- [Hardware](#-hardware)
-- [Struktur Proyek](#-struktur-proyek)
-- [Cara Menjalankan](#-cara-menjalankan)
-  - [1. Prasyarat](#1-prasyarat)
-  - [2. Konfigurasi Firmware](#2-konfigurasi-firmware-esp32)
-  - [3. Setup Backend](#3-setup-backend)
-  - [4. Setup Frontend](#4-setup-frontend)
-- [REST API Reference](#-rest-api-reference)
-- [MQTT Topics](#-mqtt-topics)
-- [Database Schema](#-database-schema)
-- [Rencana Pengembangan](#-rencana-pengembangan)
-
 ---
 
 ## 🧐 Tentang Proyek
@@ -47,58 +29,6 @@ Proyek ini adalah sistem **pemantauan kualitas udara IoT yang lengkap (full-stac
 Proyek ini dirancang dengan arsitektur **modular dan scalable** — mulai dari komunikasi non-blocking di firmware, buffer agregasi data di backend, hingga update real-time via WebSocket di frontend.
 
 ---
-
-## 🏗️ Arsitektur Sistem
-
-```
-┌───────────────────────────────────────────────────────────────┐
-│                         HARDWARE LAYER                        │
-│                                                               │
-│  [MQ-135]──┐                                                  │
-│  [DHT22]───┤──► ESP32 ──────────────────► [Relay → Fan DC]   │
-│  [Buzzer]◄─┘                                                  │
-│                                                               │
-└──────────────────────────┬────────────────────────────────────┘
-                           │ MQTT (WiFi)
-                           ▼
-┌──────────────────────────────────────────────────────────────-┐
-│                      COMMUNICATION LAYER                      │
-│                   Mosquitto MQTT Broker                       │
-│                 Topics: data / status / command               │
-└──────────────────────────┬────────────────────────────────────┘
-                           │ MQTT Subscribe/Publish
-                           ▼
-┌──────────────────────────────────────────────────────────────-┐
-│                        BACKEND LAYER                          │
-│               Node.js + Express.js Server                     │
-│                                                               │
-│  ┌─────────────┐   ┌───────────────┐   ┌──────────────────┐  │
-│  │ MQTT Client │──►│  Data Buffer  │──►│  MySQL Database  │  │
-│  │  (mqtt.js)  │   │ (60s Aggreg.) │   │  (Telemetries)   │  │
-│  └──────┬──────┘   └───────────────┘   └──────────────────┘  │
-│         │                                                     │
-│         ▼                                                     │
-│  ┌────────────────┐     ┌─────────────────────────────────┐  │
-│  │ WebSocket Srv. │     │         REST API                 │  │
-│  │   (ws + HTTP)  │     │  GET /telemetry | POST /control  │  │
-│  └────────┬───────┘     └──────────────┬──────────────────┘  │
-│           │                            │                      │
-└───────────┼────────────────────────────┼──────────────────────┘
-            │ WebSocket (real-time)      │ HTTP/REST
-            ▼                            ▼
-┌──────────────────────────────────────────────────────────────-┐
-│                       FRONTEND LAYER                          │
-│              React.js + Vite + Tailwind CSS                   │
-│                                                               │
-│  ┌──────────────┐  ┌────────────────┐  ┌──────────────────┐  │
-│  │  Telemetry   │  │ Control Center │  │ Analytics Charts │  │
-│  │    Cards     │  │ (Mode/Fan Btn) │  │    (Recharts)    │  │
-│  └──────────────┘  └────────────────┘  └──────────────────┘  │
-│  ┌────────────────────────────────────────────────────────┐   │
-│  │              Event Logs (Real-time via WS)             │   │
-│  └────────────────────────────────────────────────────────┘   │
-└───────────────────────────────────────────────────────────────┘
-```
 
 ---
 
@@ -338,50 +268,6 @@ curl -X POST http://localhost:3001/api/control \
 | `air-monitor/esp32-01/command` | Backend → ESP32 | `{"mode":"MANUAL"/"AUTO","fan":"ON"/"OFF"}` | Perintah kontrol dari dashboard |
 
 ---
-
-## 🗄️ Database Schema
-
-```sql
--- Menyimpan state & metadata perangkat
-CREATE TABLE devices (
-  id         VARCHAR(50)  PRIMARY KEY,
-  name       VARCHAR(100) NOT NULL DEFAULT 'ESP32 Air Monitor',
-  mode       VARCHAR(10)  NOT NULL DEFAULT 'MANUAL',
-  status     VARCHAR(10)  NOT NULL DEFAULT 'offline',
-  updated_at TIMESTAMP    ON UPDATE CURRENT_TIMESTAMP
-);
-
--- Menyimpan data sensor rata-rata per menit
-CREATE TABLE telemetries (
-  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  device_id   VARCHAR(50) NOT NULL,
-  temperature FLOAT       NOT NULL,
-  humidity    FLOAT       NOT NULL,
-  co2_ppm     FLOAT       NOT NULL,
-  fan_status  BOOLEAN     NOT NULL DEFAULT FALSE,
-  created_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_device_time (device_id, created_at)  -- Composite index untuk query cepat
-);
-
--- Menyimpan log setiap perubahan status kipas/mode
-CREATE TABLE activity_logs (
-  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  device_id  VARCHAR(50) NOT NULL,
-  message    TEXT        NOT NULL,
-  created_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_device_time (device_id, created_at)
-);
-```
-
----
-
-## 🗺️ Rencana Pengembangan
-
-- [ ] **Sistem Autentikasi** — Implementasi login & registrasi pengguna (JWT)
-- [ ] **Multi-Device Support** — Dashboard yang mendukung lebih dari satu ESP32
-- [ ] **Notifikasi Push** — Kirim alert ke browser/email jika kualitas udara berbahaya
-- [ ] **Ekspor Data** — Fitur unduh data historis dalam format CSV/Excel
-- [ ] **Mobile App** — Antarmuka React Native untuk monitoring dari smartphone
 
 ---
 
